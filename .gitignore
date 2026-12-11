@@ -53,3 +53,9 @@ rsconnect/
 src/*.o
 src/*.so
 src/*.dll
+
+#hide the data
+A.xlsx
+B.xlsx
+P.xlsx
+SouthEast.xlsx
