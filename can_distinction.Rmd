@@ -5,6 +5,7 @@ date: "2026-12-11"
 output: pdf_document
 ---
 
+
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
 ```
@@ -15,16 +16,158 @@ This is an R Markdown document. Markdown is a simple formatting syntax for autho
 
 When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
 
-```{r cars}
-summary(cars)
+```{r data_input}
+# data_input
+library(here)
+library(openxlsx)
+help(here)
+A <- read.xlsx(xlsxFile = here("A.xlsx"))
+B <- read.xlsx(xlsxFile = here("B.xlsx"))
+P <- read.xlsx(xlsxFile = here("P.xlsx"))
+SE <- read.xlsx(xlsxFile = here("SouthEast.xlsx"))
+
+TEAM <- read.csv(here("data entry.csv"))
 ```
 
-## Including Plots
 
-You can also embed plots, for example:
+```{r data_cleaning_merging, echo=FALSE}
+# check data structure
+str(A)
+str(B)
+str(P)
+str(SE)
+str(TEAM)
 
-```{r pressure, echo=FALSE}
-plot(pressure)
+# mapping column name
+# in A
+names(A)[which(names(A) == "PH")] <- "Physical"
+names(A)[which(names(A) == "MH")] <- "Mental"
+# in B
+names(B)[which(names(B) == "PH")] <- "Physical"
+names(B)[which(names(B) == "MH")] <- "Mental"
+# in P
+names(P)[which(names(P) == "PH")] <- "Physical"
+names(P)[which(names(P) == "MH")] <- "Mental"
+
+# correct spelling mistake in Southeast
+names(SE)[which(names(SE) == "Phusical")] <- "Physical"
+
+# for team data change name to id
+names(TEAM)[which(names(TEAM) == "Name")] <- "ID"
+
+# add missing columns
+A$ID <- NA
+B$ID <- NA
+P$ID <- NA
+
+TEAM$Region <- NA
+TEAM$Smoker <- NA
+TEAM$SES5 <- NA
+
+# add data source
+A$Source <- "A"
+B$Source <- "B"
+P$Source <- "P"
+SE$Source <- "SE"
+TEAM$Source <- "TEAM"
+
+#combine all data
+DATA <- rbind(A, B, P, SE, TEAM)
+
+# mapping
+unique(DATA$Physical)
+unique(DATA$Mental)
+unique(DATA$Belief)
+unique(DATA$Gender)
+unique(DATA$Smoker)
+
+MAP <- c("Y" = "Yes",
+         "Yes" = "Yes",
+         "YES" = "Yes",
+         "N" = "No",
+         "No" = "No",
+         "NO" = "No",
+         "Other" = "Other")
+
+DATA$PHYSICAL <- MAP[DATA$Physical]
+DATA$MENTAL <- MAP[DATA$Mental]
+DATA$BELIEF <- MAP[DATA$Belief] # for physical, mental and belief
+
+xtabs(~PHYSICAL + Physical, data = DATA, addNA = TRUE)
+xtabs(~MENTAL + Mental, data = DATA, addNA = TRUE)
+xtabs(~BELIEF + Belief, data = DATA, addNA = TRUE)
+
+MAP_GENDER <- c("F" = "Female",
+                "M" = "Male",
+                "Female" = "Female",
+                "Male" = "Male",
+                "GD" = "GD",
+                "PNTS" = "Prefer Not To Say",
+                "Other" = "Other")
+
+DATA$GENDER <- MAP_GENDER[DATA$Gender] # mapping for gender
+xtabs(~GENDER + Gender, data = DATA, addNA = TRUE)
+
+MAP_SMOKER <- c("Current" = "Yes",
+                "Y" = "Yes",
+                "N" = "No")
+
+DATA$SMOKER <- MAP_SMOKER[DATA$Smoker] # mapping for smoker
+xtabs(~SMOKER + Smoker, data = DATA, addNA = TRUE)
 ```
 
-Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
+```{r}
+# health issue variable
+DATA$HEALTH <- NA
+DATA$HEALTH[which(DATA$PHYSICAL == "Yes" | DATA$MENTAL == "Yes")] <- "Yes"
+DATA$HEALTH[which(DATA$PHYSICAL == "No" & DATA$MENTAL == "No")] <- "No"
+
+# keep useful variable
+CLEAN <- DATA[, c("Age", "Region", "GENDER", "PHYSICAL", "MENTAL", "SMOKER", "BELIEF", "SES5", "HEALTH")]
+
+# convert to factors
+# convert categorical variables
+CLEAN$GENDER <- factor(CLEAN$GENDER)
+CLEAN$PHYSICAL <- factor(CLEAN$PHYSICAL)
+CLEAN$MENTAL <- factor(CLEAN$MENTAL)
+CLEAN$SMOKER <- factor(CLEAN$SMOKER)
+CLEAN$Region <- factor(CLEAN$Region)
+CLEAN$SES5 <- factor(CLEAN$SES5)
+CLEAN$BELIEF <- factor(CLEAN$BELIEF, levels = c("No", "Yes"))
+CLEAN$HEALTH <- factor(CLEAN$HEALTH, levels = c("No", "Yes"))
+
+# check cleaned data
+str(CLEAN)
+summary(CLEAN)
+dim(CLEAN)
+
+# save cleaned data
+write.csv(CLEAN, here("data", "clean_data.csv"),
+          row.names = FALSE)
+```
+```{r}
+fit <- glm(
+  formula = BELIEF ~ HEALTH+Age+Region+GENDER+SMOKER+SES5,
+  family = binomial(link = "logit"),
+  data = CLEAN
+)
+summary(fit)
+
+#OR -95%CI
+exp(cbind(coef(fit), confint(fit)))
+
+Q2:
+
+fit_prev <- glm(
+  health_issue ~ HEALTH+Age+Region+GENDER+SMOKER+SES5,
+  family = binomial(link = "logit"),
+  data = CLEAN
+)
+
+# prevalence
+pred_adj <- predict(fit_prev, newdata = CLEAN, type = "response")
+adj_prev <- mean(pred_adj, na.rm = TRUE)
+adj_prev
+```
+
+
